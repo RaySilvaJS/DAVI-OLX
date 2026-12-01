@@ -9,6 +9,7 @@ const {
   useMultiFileAuthState,
   DisconnectReason,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
 } = require("@whiskeysockets/baileys");
 const pino = require("pino");
 // const fs = require("fs");
@@ -188,19 +189,26 @@ async function connectToWhatsApp() {
     // Pasta da sessão do WhatsApp (caminho absoluto, igual ao usado na limpeza).
     const authDir = path.join(__dirname, "bot", "auth_info_baileys");
 
-    // Já existe uma sessão salva? Nesse caso NÃO perguntamos nada: apenas
-    // reconectamos. O menu só aparece quando não há sessão (primeira conexão
-    // ou após a sessão ter sido invalidada/removida). Verificamos pelo arquivo
-    // creds.json porque o flag state.creds.registered nem sempre é confiável
-    // entre reinícios.
-    const temSessao = fs.existsSync(path.join(authDir, "creds.json"));
+    // Já existe uma sessão salva e pareada? Nesse caso NÃO perguntamos nada:
+    // apenas reconectamos. O menu só aparece quando não há sessão (primeira
+    // conexão, pareamento incompleto ou após a sessão ter sido removida).
+    // Verificamos registered ou account porque pair-success preenche account
+    // mesmo quando registered ainda não foi persistido.
+    const temCreds = fs.existsSync(path.join(authDir, "creds.json"));
 
     // Usar armazenamento de autenticação em múltiplos arquivos
-    const { state, saveCreds } = await useMultiFileAuthState(authDir);
+    let { state, saveCreds } = await useMultiFileAuthState(authDir);
+    const temSessao =
+      temCreds && Boolean(state.creds.registered || state.creds.account);
+
+    if (temCreds && !temSessao) {
+      fs.rmSync(authDir, { recursive: true, force: true });
+      ({ state, saveCreds } = await useMultiFileAuthState(authDir));
+    }
 
     // Define o método de conexão (QR ou número) apenas quando não há sessão.
     let metodoConexao = { metodo: "qr" };
-    if (!temSessao && !state.creds.registered) {
+    if (!temSessao) {
       metodoConexao = await resolverMetodoConexao();
     } else {
       console.log("Sessão existente encontrada. Reconectando ao WhatsApp...");
@@ -209,8 +217,12 @@ async function connectToWhatsApp() {
       metodoConexao.metodo === "pair" && !!metodoConexao.numero;
     let codigoPareamentoSolicitado = false;
 
-    // Criar socket do WhatsApp
-    const { version } = await fetchLatestBaileysVersion();
+    // Obtém a versão atual do WhatsApp Web para evitar erro 405 (versão antiga
+    // rejeitada pelo servidor). Usa fetchLatestBaileysVersion como fallback.
+    const waWeb = await fetchLatestWaWebVersion();
+    const { version } = waWeb?.isLatest
+      ? waWeb
+      : await fetchLatestBaileysVersion();
     console.log("baileys version", version);
 
     conn = makeWASocket({
