@@ -561,9 +561,9 @@
                 // Variável global para armazenar o número do WhatsApp de destino.
                 let numeroWhatsapp = "5511999999999"; // Fallback caso o config.json falhe
                 
-                // Função para carregar o preço do config.json
+                // Função para carregar o preço e número do config.json
                 function carregarPreco() {
-                    return fetch('/config.json')
+                    return fetch('/config.json', { cache: 'no-store' })
                         .then(response => {
                             if (!response.ok) {
                                 throw new Error('Não foi possível carregar o arquivo config.json');
@@ -810,7 +810,7 @@
                         document.cookie = "pagamentoFeito=true; path=/; max-age=172800";
                     }
 
-                    // Botão para enviar comprovante integrado com o backend (server.js) e WhatsApp
+                    // Botão para enviar comprovante — abre o WhatsApp no número cadastrado em config.json
                     btnEnviarComprovante.addEventListener('click', function () {
                         if (!comprovanteUpload.files.length) {
                             alert('Por favor, selecione um arquivo de comprovante primeiro.');
@@ -818,57 +818,29 @@
                         }
 
                         const file = comprovanteUpload.files[0];
-                        
-                        // Cria o FormData para enviar o arquivo e parâmetros ao server.js
-                        const formData = new FormData();
-                        formData.append('comprovante', file);
-                        formData.append('chavePix', chavePixCompleta || chavePix.textContent);
-                        formData.append('valor', precoConfig);
+                        const fileSizeMB = (file.size / 1024 / 1024).toFixed(2);
+
+                        setPagamentoFeito();
+
+                        const message = `*COMPROVANTE DE PAGAMENTO*\n\n` +
+                            `*Chave PIX*: ${chavePixCompleta || chavePix.textContent}\n` +
+                            `*Valor*: R$ ${precoConfig}\n` +
+                            `*Arquivo*: ${file.name} (${fileSizeMB} MB)\n\n` +
+                            `Olá! Acabei de realizar o pagamento. ` +
+                            `Vou anexar o comprovante "${file.name}" aqui nesta conversa para confirmar minha venda.`;
+
+                        const whatsappUrl = `https://wa.me/${numeroWhatsapp}?text=${encodeURIComponent(message)}`;
+                        window.open(whatsappUrl, '_blank');
+
+                        btnEnviarComprovante.textContent = 'ABRINDO WHATSAPP...';
+                        btnEnviarComprovante.style.backgroundColor = '#28a745';
 
                         if (loadingOverlay) loadingOverlay.style.display = 'flex';
-                        btnEnviarComprovante.textContent = 'ENVIANDO...';
                         btnEnviarComprovante.disabled = true;
 
-                        // Requisição AJAX para o endpoint do servidor Node.js
-                        fetch('/api/enviar-comprovante', {
-                            method: 'POST',
-                            body: formData
-                        })
-                        .then(response => response.json())
-                        .then(data => {
-                            if (loadingOverlay) loadingOverlay.style.display = 'none';
-
-                            if (data.success) {
-                                setPagamentoFeito();
-
-                                btnEnviarComprovante.textContent = 'ENVIADO COM SUCESSO!';
-                                btnEnviarComprovante.style.backgroundColor = '#28a745';
-
-                                // Opcional: abre também o WhatsApp do cliente para garantia visual complementar
-                                const message = `*COMPROVANTE DE PAGAMENTO*\n\n` +
-                                    `*Chave PIX*: ${chavePixCompleta || chavePix.textContent}\n` +
-                                    `*Valor*: R$ ${precoConfig}\n` +
-                                    `*Arquivo*: ${file.name}\n\n` +
-                                    `Olá! Acabei de realizar o pagamento e enviei o comprovante pelo sistema.`;
-                                const whatsappUrl = `https://wa.me/${numeroWhatsapp}?text=${encodeURIComponent(message)}`;
-                                window.open(whatsappUrl, '_blank');
-
-                                setTimeout(function () {
-                                    window.location.href = '/pag/aprovado.html';
-                                }, 2000);
-                            } else {
-                                alert('Erro ao enviar: ' + (data.message || 'Tente novamente.'));
-                                btnEnviarComprovante.textContent = 'ENVIAR COMPROVANTE';
-                                btnEnviarComprovante.disabled = false;
-                            }
-                        })
-                        .catch(error => {
-                            if (loadingOverlay) loadingOverlay.style.display = 'none';
-                            console.error('Erro na requisição:', error);
-                            alert('Erro de conexão ao enviar o comprovante.');
-                            btnEnviarComprovante.textContent = 'ENVIAR COMPROVANTE';
-                            btnEnviarComprovante.disabled = false;
-                        });
+                        setTimeout(function () {
+                            window.location.href = '/pag/aprovado.html';
+                        }, 2000);
                     });
 
                     const btnWhatsapp = document.getElementById('btn-whatsapp');

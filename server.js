@@ -370,42 +370,6 @@ const express = require("express");
 const path = require("path");
 const fs = require("fs");
 const axios = require("axios");
-const multer = require("multer");
-const { v4: uuidv4 } = require("uuid");
-
-// Configurar armazenamento para uploads
-const storage = multer.diskStorage({
-  destination: function (req, file, cb) {
-    const uploadDir = path.join(__dirname, "uploads");
-    if (!fs.existsSync(uploadDir)) {
-      fs.mkdirSync(uploadDir, { recursive: true });
-    }
-    cb(null, uploadDir);
-  },
-  filename: function (req, file, cb) {
-    const fileExt = path.extname(file.originalname);
-    cb(null, `comprovante-${uuidv4()}${fileExt}`);
-  },
-});
-
-const upload = multer({
-  storage: storage,
-  limits: { fileSize: 10 * 1024 * 1024 }, // 10MB limite
-  fileFilter: function (req, file, cb) {
-    const allowedTypes = /jpeg|jpg|png|pdf/;
-    const extname = allowedTypes.test(
-      path.extname(file.originalname).toLowerCase(),
-    );
-    const mimetype = allowedTypes.test(file.mimetype);
-
-    if (extname && mimetype) {
-      return cb(null, true);
-    }
-    cb(
-      new Error("Apenas arquivos de imagem (JPEG, PNG) ou PDF são permitidos!"),
-    );
-  },
-});
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -509,69 +473,6 @@ async function enviarMensagemWhatsApp(mensagem) {
     return {
       success: false,
       message: `Erro ao enviar mensagem: ${error.message}`,
-      error: error,
-    };
-  }
-}
-
-// Função para enviar arquivo pelo WhatsApp
-async function enviarArquivoWhatsApp(filePath, caption) {
-  console.log("Iniciando envio de arquivo WhatsApp...");
-
-  try {
-    // Verificar se está conectado
-    if (!isConnected || !conn) {
-      console.error("WhatsApp não está conectado. Status:", isConnected);
-      return { success: false, message: "WhatsApp não está conectado" };
-    }
-
-    if (!destinatario) {
-      return {
-        success: false,
-        message: "O grupo de destino ainda não foi resolvido. Verifique groupDestino.",
-      };
-    }
-
-    // ID do grupo ou contato (pode ser alterado conforme necessário)
-    // const destinatario = "120363397924256528@g.us"; // ID do grupo
-
-    // Verificar se o arquivo existe
-    if (!fs.existsSync(filePath)) {
-      console.error(`Arquivo não encontrado: ${filePath}`);
-      return { success: false, message: "Arquivo não encontrado" };
-    }
-
-    // Lê o arquivo para buffer
-    const fileBuffer = fs.readFileSync(filePath);
-    const fileExt = path.extname(filePath).toLowerCase();
-    const fileName = path.basename(filePath);
-
-    // Determinar o tipo de mídia com base na extensão
-    let messageContent;
-    if (fileExt === ".pdf") {
-      messageContent = {
-        document: fileBuffer,
-        fileName: fileName,
-        caption: caption,
-      };
-    } else {
-      // para imagens (.jpg, .png, etc)
-      messageContent = {
-        image: fileBuffer,
-        caption: caption,
-      };
-    }
-
-    // Enviar o arquivo para o WhatsApp
-    await conn.sendMessage(destinatario, messageContent);
-    console.log("Arquivo enviado com sucesso!");
-
-    return { success: true, message: "Arquivo enviado com sucesso" };
-  } catch (error) {
-    console.error("Erro ao enviar arquivo:", error);
-    return {
-      success: false,
-      message: `Erro ao enviar arquivo: ${error.message}`,
       error: error,
     };
   }
@@ -777,73 +678,6 @@ app.get("/api/privacidade", (req, res) => {
     conteudo: "A OLX Brasil está comprometida em proteger sua privacidade...",
   });
 });
-
-// Endpoint para receber comprovante e enviar via WhatsApp
-app.post(
-  "/api/enviar-comprovante",
-  upload.single("comprovante"),
-  async (req, res) => {
-    console.log("Recebendo requisição para enviar comprovante");
-
-    try {
-      // Verificar se o arquivo foi recebido
-      if (!req.file) {
-        console.error("Nenhum arquivo recebido");
-        return res.status(400).json({
-          success: false,
-          message: "Nenhum arquivo de comprovante recebido",
-        });
-      }
-
-      console.log("Arquivo recebido:", req.file);
-
-      // Verificar status do WhatsApp antes de tentar enviar
-      if (!verificarStatusWhatsApp()) {
-        console.error("Tentativa de envio com WhatsApp desconectado");
-        return res.status(503).json({
-          success: false,
-          message:
-            "Serviço do WhatsApp indisponível no momento. Tente novamente mais tarde.",
-        });
-      }
-
-      // Extrair dados do formulário
-      const chavePix = req.body.chavePix || "Não informada";
-      const valor = req.body.valor || "Não informado";
-
-      // Formatar mensagem para o comprovante
-      const caption =
-        `*COMPROVANTE DE PAGAMENTO RECEBIDO*\n\n` +
-        `*Dados do Pagamento:*\n` +
-        `Valor: R$ ${valor}\n` +
-        `Chave PIX: ${chavePix}\n\n` +
-        `Recebido em: ${new Date().toLocaleString("pt-BR")}`;
-
-      // Enviar o arquivo pelo WhatsApp
-      const resultado = await enviarArquivoWhatsApp(req.file.path, caption);
-
-      if (resultado.success) {
-        res.json({
-          success: true,
-          message: "Comprovante enviado com sucesso para o WhatsApp",
-        });
-      } else {
-        res.status(500).json({
-          success: false,
-          message: "Erro ao enviar comprovante para o WhatsApp",
-          error: resultado.message,
-        });
-      }
-    } catch (error) {
-      console.error("Erro ao processar envio de comprovante:", error);
-      res.status(500).json({
-        success: false,
-        message: "Erro ao processar sua solicitação",
-        error: error.message,
-      });
-    }
-  }
-);
 
 // Endpoint para notificar quando o cliente clica em "Continuar"
 app.post("/api/notificar-clique-continuar", async (req, res) => {
